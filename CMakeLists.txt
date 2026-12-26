@@ -11,12 +11,11 @@ project(streamer_android LANGUAGES C CXX)
 # parallel description that drifts.
 set(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/src_Streamer)
 
-# The shared first-party libraries are SIBLING checkouts of this repository (src_VkCanvasLbLaw, ...). src_Streamer
-# would look for them next to itself, i.e. inside this repository, so say where they are.
+# src_VkCanvasLbLaw (with src_VulkanFontEngine) is bundled by src_Streamer itself (third_party/src_VkCanvasLbLaw): nothing to
+# point at. The per-platform glue is NOT in the libraries nor in src_Streamer: it is this repository's own copy
+# (glue/android, taken from test_VkCanvasLbLaw/glue/android; recipe doc_VkCanvasLbLaw/recipes/RECIPE_ANDROID.tex).
+set(STREAMER_GLUE_ANDROID_DIR ${CMAKE_CURRENT_SOURCE_DIR}/glue/android CACHE PATH "" FORCE)
 get_filename_component(MINERVARR_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
-set(VK_CANVAS_DIR   "${MINERVARR_ROOT}/src_VkCanvasLbLaw"    CACHE PATH "src_VkCanvasLbLaw checkout (shared)")
-set(FONT_ENGINE_DIR "${MINERVARR_ROOT}/src_VulkanFontEngine" CACHE PATH "src_VulkanFontEngine checkout (shared)")
-set(VKC_DIR         "${MINERVARR_ROOT}/src_VkCompute"        CACHE PATH "src_VkCompute checkout (shared, optional)")
 
 # Where src_Streamer's GUI build writes shaders, fonts (and where the APK reads them): the Gradle module's assets.
 set(STREAMER_ANDROID_ASSETS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/assets CACHE PATH "" FORCE)
@@ -38,6 +37,7 @@ set(STREAMER_ANDROID_ASSETS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/assets 
 set(STREAMER_DESKTOP_BUILD_DIR "${MINERVARR_ROOT}/test_Streamer/build" CACHE PATH
     "Build directory of a desktop build of test_Streamer (holds generated/ui_min_text_size.gen.h)")
 set(UI_MIN_TEXT_SIZE_CANDIDATES
+    ${CMAKE_CURRENT_SOURCE_DIR}/generated/ui_min_text_size.gen.h   # committed copy (derived from the fonts only)
     ${STREAMER_DESKTOP_BUILD_DIR}/linux_debug/generated/ui_min_text_size.gen.h
     ${STREAMER_DESKTOP_BUILD_DIR}/linux/generated/ui_min_text_size.gen.h
     ${STREAMER_DESKTOP_BUILD_DIR}/generated/ui_min_text_size.gen.h)
