@@ -1,15 +1,25 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(streamer_android LANGUAGES C CXX)
 
-# The Android build is the *same* project, not a fork of it. The repo root
-# already knows what to leave out here — its `if(NOT ANDROID)` blocks skip the
-# vendored curl/TagLib (arc_net and arc_tag cross-compile their own, with mbedTLS
-# for the missing NDK TLS) and the CLI binary (no argv, no terminal) — and
-# gui/CMakeLists.txt builds libstreamer_gui.so instead of an executable.
+# The Android build is the *same* project, not a fork of it: src_Streamer (a submodule of THIS repository,
+# the platform repository contains the essential one) already knows what to leave out here — its
+# `if(NOT ANDROID)` blocks skip the vendored curl/TagLib (arc_net and arc_tag cross-compile their own, with mbedTLS
+# for the missing NDK TLS), and gui/CMakeLists.txt builds libstreamer_gui.so instead of an executable. The
+# developer CLI is not part of src_Streamer at all (it lives in test_Streamer).
 #
-# So there is one source of truth for how streamer is built, and Android is a
-# branch inside it rather than a parallel description that drifts.
-set(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
+# So there is one source of truth for how streamer is built, and Android is a branch inside it rather than a
+# parallel description that drifts.
+set(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/src_Streamer)
+
+# The shared first-party libraries are SIBLING checkouts of this repository (src_VkCanvasLbLaw, ...). src_Streamer
+# would look for them next to itself, i.e. inside this repository, so say where they are.
+get_filename_component(MINERVARR_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+set(VK_CANVAS_DIR   "${MINERVARR_ROOT}/src_VkCanvasLbLaw"    CACHE PATH "src_VkCanvasLbLaw checkout (shared)")
+set(FONT_ENGINE_DIR "${MINERVARR_ROOT}/src_VulkanFontEngine" CACHE PATH "src_VulkanFontEngine checkout (shared)")
+set(VKC_DIR         "${MINERVARR_ROOT}/src_VkCompute"        CACHE PATH "src_VkCompute checkout (shared, optional)")
+
+# Where src_Streamer's GUI build writes shaders, fonts (and where the APK reads them): the Gradle module's assets.
+set(STREAMER_ANDROID_ASSETS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/assets CACHE PATH "" FORCE)
 
 # ── ui_min_text_size.gen.h, borrowed from a desktop build ───────────────────
 #
@@ -24,10 +34,13 @@ set(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 # ANY desktop build tree will do, and it must be any of them — naming one would
 # fail on a machine that happened to have built the other, and tell the
 # developer to do something they had already done.
+# The desktop build tree is that of test_Streamer (the sibling that builds src_Streamer on a desktop).
+set(STREAMER_DESKTOP_BUILD_DIR "${MINERVARR_ROOT}/test_Streamer/build" CACHE PATH
+    "Build directory of a desktop build of test_Streamer (holds generated/ui_min_text_size.gen.h)")
 set(UI_MIN_TEXT_SIZE_CANDIDATES
-    ${REPO_ROOT}/build/linux_debug/generated/ui_min_text_size.gen.h
-    ${REPO_ROOT}/build/linux/generated/ui_min_text_size.gen.h
-    ${REPO_ROOT}/build/generated/ui_min_text_size.gen.h)
+    ${STREAMER_DESKTOP_BUILD_DIR}/linux_debug/generated/ui_min_text_size.gen.h
+    ${STREAMER_DESKTOP_BUILD_DIR}/linux/generated/ui_min_text_size.gen.h
+    ${STREAMER_DESKTOP_BUILD_DIR}/generated/ui_min_text_size.gen.h)
 set(UI_MIN_TEXT_SIZE_SRC "")
 foreach(candidate ${UI_MIN_TEXT_SIZE_CANDIDATES})
     if(EXISTS ${candidate})
@@ -41,7 +54,7 @@ if(NOT UI_MIN_TEXT_SIZE_SRC)
         "It is generated from streamer's own fonts by a host tool that cannot "
         "run under the NDK cross-compiler, so a desktop build has to produce it "
         "first:\n"
-        "  scripts/linux/build.sh --debug -DSTREAMER_GUI=ON "
+        "  (in test_Streamer) scripts/linux/build.sh --debug -DSTREAMER_GUI=ON "
         "-DVCE_SLANGC=/opt/shader-slang/bin/slangc")
 endif()
 message(STATUS "ui_min_text_size.gen.h taken from ${UI_MIN_TEXT_SIZE_SRC}")
@@ -49,4 +62,4 @@ file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/generated)
 configure_file(${UI_MIN_TEXT_SIZE_SRC}
                ${CMAKE_BINARY_DIR}/generated/ui_min_text_size.gen.h COPYONLY)
 
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/.. ${CMAKE_BINARY_DIR}/streamer)
+add_subdirectory(${REPO_ROOT} ${CMAKE_BINARY_DIR}/streamer)

@@ -30,7 +30,7 @@ android {
     }
 
     // Release signing: the key store and its passwords are NOT in the repository. They are read from
-    // android/keystore.properties (ignored by git) with the keys storeFile, storePassword, keyAlias and
+    // keystore.properties at the root of this repository (ignored by git) with the keys storeFile, storePassword, keyAlias and
     // keyPassword. Without that file the release build is simply left unsigned.
     def keystorePropsFile = rootProject.file("keystore.properties")
     def keystoreProps = new Properties()
@@ -70,7 +70,7 @@ android {
     // block, which cannot live upstream because only this app knows the name.
     sourceSets {
         main {
-            java.srcDirs += "../../../src_VkCanvasLbLaw/app_shell/platform/android/java"
+            java.srcDirs += "../../src_VkCanvasLbLaw/app_shell/platform/android/java"
         }
     }
 
