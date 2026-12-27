@@ -316,7 +316,7 @@ void draw_search(Canvas& c, const Rect& fullArea, const search::SearchController
         const bool plain = understood.find(" \xC2\xB7 ") == std::string::npos && understood.rfind("\"", 0) == 0;
         if (!understood.empty() && !plain) {
             textOf(c).text("Understood as: " + understood, area.x, y, theme::textSmall(rowH), theme::kDim);
-            y += rowH * 0.6f;
+            y += theme::pad(rowH);
         }
     }
 
@@ -507,7 +507,7 @@ void draw_search(Canvas& c, const Rect& fullArea, const search::SearchController
                 const bool hov = hoveredAction == ActRecentPickBase + i;
                 if (hov) c.rect(row.x, row.y, row.w, row.h, theme::kTrack, rowH * 0.1f);
                 textOf(c).text(truncateToWidth(c, recent[(size_t)i], row.w - rowH * 1.4f, theme::textBody(rowH), FontStyle::Roman),
-                               row.x + theme::gap(rowH), row.y + theme::gap(rowH), rowH * 0.4f, theme::kText);
+                               row.x + theme::gap(rowH), row.y + theme::gap(rowH), theme::pad(rowH), theme::kText);
                 Rect xr = {row.x + row.w - rowH * 0.9f, row.y, rowH * 0.9f, row.h};
                 textOf(c).textCentered("x", xr.x + xr.w * 0.5f, row.y + rowH * 0.2f, theme::textBody(rowH),
                                        hoveredAction == ActRecentRemoveBase + i ? theme::kDanger : theme::kDim);
@@ -515,12 +515,12 @@ void draw_search(Canvas& c, const Rect& fullArea, const search::SearchController
                 hits.push_back({row, ActRecentPickBase + i});
                 ey += rowH * 0.85f;
             }
-            ey += rowH * 0.4f;
+            ey += theme::pad(rowH);
         }
         textOf(c).text(ui::text(ui::Text::YouCanJustSayIt), tableArea.x, ey, rowH * 0.42f, theme::kDim);
         ey += rowH * 0.7f;
         textOf(c).text(truncateToWidth(c, ui::text(ui::Text::NamesJustWork) + std::string("  miles davis  \xC2\xB7  AC/DC  \xC2\xB7  Jay-Z  \xC2\xB7  beyonce"),
-                                       tableArea.w - rowH * 0.4f, rowH * 0.32f, FontStyle::Roman),
+                                       tableArea.w - theme::pad(rowH), rowH * 0.32f, FontStyle::Roman),
                        tableArea.x, ey, rowH * 0.32f, theme::kDim);
         ey += rowH * 0.7f;
         float cx = tableArea.x;
@@ -643,8 +643,8 @@ void draw_search(Canvas& c, const Rect& fullArea, const search::SearchController
             hits.clear();
             hits.push_back({{area.x, area.y, area.w, area.h - sheetH}, ActToggleFilters});
             textOf(c).occlude(sheet.x, sheet.y, sheet.w, sheet.h);
-            c.rect(sheet.x, sheet.y, sheet.w, sheet.h, theme::kPanel, rowH * 0.4f);
-            float sy = sheet.y + rowH * 0.4f;
+            c.rect(sheet.x, sheet.y, sheet.w, sheet.h, theme::kPanel, theme::pad(rowH));
+            float sy = sheet.y + theme::pad(rowH);
             textOf(c).text(ui::text(ui::Text::Filters), sheet.x + theme::textHeading(rowH), sy, theme::textHeading(rowH), theme::kText);
             sy += rowH * 0.9f;
             for (int g = 0; g < SC::FilterGroupCount; ++g) {
@@ -677,8 +677,8 @@ void draw_search(Canvas& c, const Rect& fullArea, const search::SearchController
             hits.clear();
             hits.push_back({{area.x, area.y, area.w, area.h - sheetH}, ActToggleSheet});
             textOf(c).occlude(sheet.x, sheet.y, sheet.w, sheet.h);
-            c.rect(sheet.x, sheet.y, sheet.w, sheet.h, theme::kPanel, rowH * 0.4f);
-            float sy = sheet.y + rowH * 0.4f;
+            c.rect(sheet.x, sheet.y, sheet.w, sheet.h, theme::kPanel, theme::pad(rowH));
+            float sy = sheet.y + theme::pad(rowH);
             textOf(c).text(ui::fmt(ui::Text::SelectedN, sum.items), sheet.x + theme::textHeading(rowH), sy, theme::textHeading(rowH), theme::kText);
             const char* sa = ui::text(ui::Text::Clear);
             Rect cr = {sheet.x + sheet.w - rowH * 3.0f, sy - rowH * 0.1f, rowH * 2.6f, rowH * 0.8f};
@@ -688,11 +688,11 @@ void draw_search(Canvas& c, const Rect& fullArea, const search::SearchController
             for (size_t i = 0; i < sum.lines.size(); ++i) {
                 const auto& ln = sum.lines[i];
                 Rect lr = {sheet.x + theme::gap(rowH), sy, sheet.w - rowH * 0.6f, rowH * 1.05f};
-                if (lr.y + lr.h > sheet.y + sheet.h - rowH * 0.4f) break;
+                if (lr.y + lr.h > sheet.y + sheet.h - theme::pad(rowH)) break;
                 std::string t = ln.item.title;
                 if (!ln.item.artist.empty()) t += " \xE2\x80\x94 " + ln.item.artist;
                 textOf(c).text(truncateToWidth(c, t, lr.w - rowH * 3.4f, theme::textBody(rowH), FontStyle::Roman), lr.x + rowH * 0.2f,
-                               lr.y + rowH * 0.1f, rowH * 0.4f, theme::kText);
+                               lr.y + rowH * 0.1f, theme::pad(rowH), theme::kText);
                 std::string sub = ui::count_kind(ln.item.type, ln.item.tracks > 0 ? ln.item.tracks : 1);
                 if (ln.est_bytes) sub += "  \xC2\xB7  " + presenter::format_bytes(ln.est_bytes);
                 textOf(c).text(sub, lr.x + rowH * 0.2f, lr.y + rowH * 0.58f, theme::textSmall(rowH), theme::kDim);
@@ -709,7 +709,7 @@ void draw_search(Canvas& c, const Rect& fullArea, const search::SearchController
     const Rect panel = {fullArea.x + fullArea.w - panelW, fullArea.y, panelW, fullArea.h};
     c.rect(panel.x, panel.y, panel.w, panel.h, theme::kPanel, theme::radius(rowH));
     const float ix = panel.x + rowH * 0.4f, iw = panel.w - rowH * 0.8f;
-    float py = panel.y + rowH * 0.4f;
+    float py = panel.y + theme::pad(rowH);
     const auto sum = ctl.selection_summary(quality);
     textOf(c).text(ui::text(ui::Text::YourSelection), ix, py, theme::textHeading(rowH), theme::kText);
     {
@@ -725,7 +725,7 @@ void draw_search(Canvas& c, const Rect& fullArea, const search::SearchController
         textOf(c).text(ui::text(ui::Text::TapToSelect), ix, py, theme::textSmall(rowH), theme::kDim);
     } else {
         textOf(c).text(ui::fmt(ui::Text::SelectedN, sum.items), ix, py, theme::textBody(rowH), theme::kAccent);
-        py += rowH * 0.6f;
+        py += theme::pad(rowH);
         std::string kinds;
         auto add = [&](const char* type, int n) {
             if (!n) return;
