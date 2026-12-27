@@ -3,8 +3,8 @@ project(streamer_android LANGUAGES C CXX)
 
 # The Android build is the *same* project, not a fork of it: src_Streamer (a submodule of THIS repository,
 # the platform repository contains the essential one) already knows what to leave out here — its
-# `if(NOT ANDROID)` blocks skip the vendored curl (arc_net cross-compiles its own, with mbedTLS; arc_tag needs no library
-# for the missing NDK TLS), and gui/CMakeLists.txt builds libstreamer_gui.so instead of an executable. The
+# `if(NOT ANDROID)` blocks skip the vendored curl (arc_net cross-compiles its own, with mbedTLS
+# for the missing NDK TLS; arc_tag needs no library), and gui/CMakeLists.txt builds libstreamer_gui.so instead of an executable. The
 # developer CLI is not part of src_Streamer at all (it lives in test_Streamer).
 #
 # So there is one source of truth for how streamer is built, and Android is a branch inside it rather than a
