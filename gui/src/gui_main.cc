@@ -971,7 +971,7 @@ int StreamerApp::run(const Options& opts) {
         countryOptions.emplace_back("Auto");
         countryOptions.emplace_back("All");
         for (const config::Account& a : cfg.accounts)
-            countryOptions.push_back(a.country.empty() ? "?" : a.country);
+            countryOptions.push_back(!a.country.empty() ? a.country : "#" + std::to_string(countryOptions.size() - 1));
         countryOptionViews.assign(countryOptions.begin(), countryOptions.end());
         if (countryPickerIndex >= (int)countryOptions.size()) countryPickerIndex = 0;
     };
@@ -1479,6 +1479,7 @@ int StreamerApp::run(const Options& opts) {
                 } else if (act >= gui::ActTableHeaderBase && act < gui::ActTableRowBase) {
                     auto sc = gui::sortColumnForTableIndex(act - gui::ActTableHeaderBase);
                     if (sc != search::SortColumn::None) app.act(ui::Action::SortResults, (int)sc);
+                    else if (act == gui::ActTableHeaderBase) app.act(searchCtl.selected().empty() ? ui::Action::SelectAll : ui::Action::ClearSelection);
                 // Must precede the ActTableRowBase catch-all below: the row range is open-ended (one action per
                 // result), so anything tested after it would never be reached.
                 } else if (act >= gui::ActCountryPickerBase) {
