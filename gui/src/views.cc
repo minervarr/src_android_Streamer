@@ -617,7 +617,7 @@ void draw_search(Canvas& c, const Rect& fullArea, const search::SearchController
         Rect dlRect = {bar.x + bar.w - rowH * 4.2f, bar.y + rowH * 0.25f, rowH * 3.9f, barH - rowH * 0.5f};
         Rect info = {bar.x, bar.y, bar.w - dlRect.w - rowH * 0.4f, barH};
         if (sum.items == 0) {
-            textOf(c).text(ui::text(ui::Text::SpaceToSelect), info.x + theme::textBody(rowH), bar.y + barH * 0.34f, theme::textSmall(rowH), theme::kDim);
+            textOf(c).text(ui::text(ui::Text::TapToSelect), info.x + theme::textBody(rowH), bar.y + barH * 0.34f, theme::textSmall(rowH), theme::kDim);
         } else {
             textOf(c).text(ui::fmt(ui::Text::SelectedN, sum.items), info.x + theme::textBody(rowH), bar.y + rowH * 0.28f, rowH * 0.42f, theme::kAccent);
             const std::string meta = presenter::format_total_time(sum.total_seconds) + "  \xC2\xB7  " +
@@ -719,7 +719,7 @@ void draw_search(Canvas& c, const Rect& fullArea, const search::SearchController
     }
     py += rowH * 0.8f;
     if (sum.items == 0) {
-        textOf(c).text(ui::text(ui::Text::SpaceToSelect), ix, py, theme::textSmall(rowH), theme::kDim);
+        textOf(c).text(ui::text(ui::Text::TapToSelect), ix, py, theme::textSmall(rowH), theme::kDim);
     } else {
         textOf(c).text(ui::fmt(ui::Text::SelectedN, sum.items), ix, py, theme::textBody(rowH), theme::kAccent);
         py += rowH * 0.6f;
