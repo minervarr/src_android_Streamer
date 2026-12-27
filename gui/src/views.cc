@@ -222,7 +222,7 @@ void draw_search(Canvas& c, const Rect& fullArea, const search::SearchController
     }
 
     // ── Button filters: choose instead of typing ─────────────────────────────
-    if (ctl.filters_open()) {
+    if (ctl.filters_open() && wide) {
         using SC = search::SearchController;
         const float groupRowH = rowH * 0.9f, labelW = area.w * 0.12f;
         for (int g = 0; g < SC::FilterGroupCount; ++g) {
@@ -569,6 +569,42 @@ void draw_search(Canvas& c, const Rect& fullArea, const search::SearchController
                       rowH * 0.2f);
         hits.push_back({dlRect, ActDownloadSelected});
 
+        if (ctl.filters_open()) {
+            // Filters as a bottom sheet: big targets, one group per row, Clear all / Done at the bottom.
+            using SC = search::SearchController;
+            const float rowGap = rowH * 0.25f, optH = rowH * 1.05f;
+            const float sheetH = rowH * (1.9f + 2.15f * SC::FilterGroupCount) + rowGap * 4;
+            Rect sheet = {area.x, area.y + area.h - sheetH, area.w, sheetH};
+            hits.clear();
+            hits.push_back({{area.x, area.y, area.w, area.h - sheetH}, ActToggleFilters});
+            textOf(c).occlude(sheet.x, sheet.y, sheet.w, sheet.h);
+            c.rect(sheet.x, sheet.y, sheet.w, sheet.h, theme::kPanel, rowH * 0.4f);
+            float sy = sheet.y + rowH * 0.4f;
+            textOf(c).text(ui::text(ui::Text::Filters), sheet.x + rowH * 0.5f, sy, rowH * 0.5f, theme::kText);
+            sy += rowH * 0.9f;
+            for (int g = 0; g < SC::FilterGroupCount; ++g) {
+                textOf(c).text(SC::filter_group_title(g), sheet.x + rowH * 0.5f, sy, rowH * 0.34f, theme::kDim);
+                sy += rowH * 0.5f;
+                Rect row = {sheet.x + rowH * 0.3f, sy, sheet.w - rowH * 0.6f, optH};
+                std::vector<std::string_view> opts;
+                for (int o = 0; o < SC::filter_option_count(g); ++o) opts.push_back(SC::filter_label(g, o));
+                widgets::drawSegmented(c, row, opts, ctl.filter(g), theme::kSegmented);
+                auto rects = widgets::segmentRects(row, (int)opts.size());
+                for (size_t o = 0; o < rects.size(); ++o) hits.push_back({rects[o], ActFilterBase + g * 100 + (int)o});
+                sy += optH + rowH * 0.45f;
+            }
+            const float bw = (sheet.w - rowH * 1.1f) * 0.5f, bh = rowH * 1.2f;
+            Rect clr = {sheet.x + rowH * 0.3f, sheet.y + sheet.h - bh - rowH * 0.3f, bw, bh};
+            Rect done = {clr.x + bw + rowH * 0.5f, clr.y, bw, bh};
+            theme::button(c, clr.x, clr.y, clr.w, clr.h, ui::text(ui::Text::ClearAll), theme::ButtonKind::Secondary,
+                          btnState(hoveredAction, pointer.down, ActClearFilters), bh * 0.2f);
+            theme::button(c, done.x, done.y, done.w, done.h,
+                          ui::fmt(ui::Text::ShowResultsN, (int)ctl.results().size()), theme::ButtonKind::Primary,
+                          btnState(hoveredAction, pointer.down, ActToggleFilters), bh * 0.2f);
+            hits.push_back({clr, ActClearFilters});
+            hits.push_back({done, ActToggleFilters});
+            return;
+        }
         if (ctl.selection_sheet_open() && sum.items > 0) {
             // A sheet over the lower part of the screen: scrim, then the list; tap outside to close.
             const float sheetH = std::min(area.h * 0.7f, rowH * (3.4f + 1.15f * (float)sum.lines.size()));
