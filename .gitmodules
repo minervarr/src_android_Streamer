@@ -1,3 +1,6 @@
 [submodule "src_Streamer"]
 	path = src_Streamer
 	url = https://github.com/minervarr/src_Streamer.git
+[submodule "src_android_ArchiveEngine"]
+	path = src_android_ArchiveEngine
+	url = https://github.com/minervarr/src_android_ArchiveEngine.git

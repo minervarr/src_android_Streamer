@@ -3,8 +3,8 @@ project(streamer_android LANGUAGES C CXX)
 
 # The Android build is the *same* project, not a fork of it: src_Streamer (a submodule of THIS repository,
 # the platform repository contains the essential one) already knows what to leave out here — its
-# `if(NOT ANDROID)` blocks skip the vendored curl (arc_net cross-compiles its own, with mbedTLS
-# for the missing NDK TLS; arc_tag needs no library), and gui/CMakeLists.txt builds libstreamer_gui.so instead of an executable. The
+# `if(NOT ANDROID)` blocks skip the vendored curl (this platform repository supplies CURL::libcurl, cross-compiled with
+# mbedTLS for the missing NDK TLS, from src_android_ArchiveEngine; arc_tag needs no library), and gui/CMakeLists.txt builds libstreamer_gui.so instead of an executable. The
 # developer CLI is not part of src_Streamer at all (it lives in test_Streamer).
 #
 # So there is one source of truth for how streamer is built, and Android is a branch inside it rather than a
@@ -61,5 +61,8 @@ message(STATUS "ui_min_text_size.gen.h taken from ${UI_MIN_TEXT_SIZE_SRC}")
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/generated)
 configure_file(${UI_MIN_TEXT_SIZE_SRC}
                ${CMAKE_BINARY_DIR}/generated/ui_min_text_size.gen.h COPYONLY)
+
+# What the essential engine needs from Android: libcurl (arc_net), defined before src_Streamer is added.
+include(${CMAKE_CURRENT_SOURCE_DIR}/src_android_ArchiveEngine/cmake/ArcAndroidCurl.cmake)
 
 add_subdirectory(${REPO_ROOT} ${CMAKE_BINARY_DIR}/streamer)
