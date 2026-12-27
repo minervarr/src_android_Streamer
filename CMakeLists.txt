@@ -67,7 +67,7 @@ configure_file(${UI_MIN_TEXT_SIZE_SRC}
                ${CMAKE_BINARY_DIR}/generated/ui_min_text_size.gen.h COPYONLY)
 
 # What the essential engine needs from Android: libcurl (arc_net), defined before src_Streamer is added.
-include(${CMAKE_CURRENT_SOURCE_DIR}/src_android_ArchiveEngine/cmake/ArcAndroidCurl.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ArcAndroidCurl.cmake)
 
 add_subdirectory(${REPO_ROOT} ${CMAKE_BINARY_DIR}/streamer)
 add_subdirectory(gui)
