@@ -65,7 +65,7 @@ android {
 
     // app_shell's Java half. It is ONE file — AppShellActivity, the off-screen
     // EditText an input method needs. It is platform glue, so this repository keeps its own copy (glue/android/app_shell/java,
-    // taken from test_VkCanvasLbLaw/glue/android).
+    // taken from test_VulkanCanvas/glue/android).
     // StreamerActivity extends it and adds nothing but its System.loadLibrary
     // block, which cannot live upstream because only this app knows the name.
     sourceSets {

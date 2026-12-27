@@ -13,11 +13,11 @@ project(streamer_android LANGUAGES C CXX)
 # parallel description that drifts.
 set(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/src_Streamer)
 
-# src_VkCanvasLbLaw (with src_VulkanFontEngine) is bundled by THIS repository (third_party/src_VkCanvasLbLaw).
-set(VK_CANVAS_DIR   "${CMAKE_CURRENT_LIST_DIR}/third_party/src_VkCanvasLbLaw" CACHE PATH "src_VkCanvasLbLaw (submodule)")
+# src_VulkanCanvas (with src_VulkanFontEngine) is bundled by THIS repository (third_party/src_VulkanCanvas).
+set(VK_CANVAS_DIR   "${CMAKE_CURRENT_LIST_DIR}/third_party/src_VulkanCanvas" CACHE PATH "src_VulkanCanvas (submodule)")
 set(FONT_ENGINE_DIR "${VK_CANVAS_DIR}/src_VulkanFontEngine" CACHE PATH "src_VulkanFontEngine (nested)")
 # The per-platform glue is NOT in the libraries nor in src_Streamer: it is this repository's own copy
-# (glue/android, taken from test_VkCanvasLbLaw/glue/android; recipe doc_VkCanvasLbLaw/recipes/RECIPE_ANDROID.tex).
+# (glue/android, taken from test_VulkanCanvas/glue/android; recipe doc_VulkanCanvas/recipes/RECIPE_ANDROID.tex).
 set(STREAMER_GLUE_ANDROID_DIR ${CMAKE_CURRENT_SOURCE_DIR}/glue/android CACHE PATH "" FORCE)
 get_filename_component(MINERVARR_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 
