@@ -1220,6 +1220,12 @@ int StreamerApp::run(const Options& opts) {
     float lastPointerX = 0.0f, lastPointerY = 0.0f;
     Renderer* boundRenderer = nullptr;   // what coverCache/the atlas are bound to
     bool redrawNext = false;             // a frame baked new glyphs: draw once more so they show
+    // Long press on a library tile (phone): select just that album and open the actions menu. The canvas only
+    // reports the primary pointer, so a hold is measured here instead of a secondary button.
+    int holdTile = -1;
+    bool holdFired = false;
+    std::chrono::steady_clock::time_point holdT0;
+    float holdX = 0.0f, holdY = 0.0f;
 
     while (running() && !host_->quitRequested()) {
         beginFrame();
@@ -1230,7 +1236,7 @@ int StreamerApp::run(const Options& opts) {
         // happened to move the pointer. Resolving takes a few frames (filling
         // a glyph changes the advances after it, hence new subpixel phases),
         // and back-to-back frames make that imperceptible.
-        bool glyphsPending = redrawNext || first_frame;   // the very first frame must be drawn without waiting for an event
+        bool glyphsPending = redrawNext || first_frame || (holdTile >= 0 && !holdFired);   // the very first frame must be drawn without waiting for an event; a hold needs frames to time itself
         // A download reports from another thread and cannot wake this one, so
         // while one is running the loop stops waiting a full second for an
         // input event it will not get — otherwise the percentage would step
@@ -1291,6 +1297,18 @@ int StreamerApp::run(const Options& opts) {
         // itself now — every callback it has marks it — so a callback added
         // later is covered by having been written.
         bool interacted = inputArrived();
+        if (holdTile >= 0) {
+            const float moved = std::abs(input.pointerX - holdX) + std::abs(input.pointerY - holdY);
+            if (!input.pointerDown || activeScreen != Screen::Library || (!holdFired && moved > 32.0f)) {
+                holdTile = -1;
+            } else if (!holdFired && std::chrono::steady_clock::now() - holdT0 > std::chrono::milliseconds(450)) {
+                libraryCtl.clear_selection();
+                libraryCtl.toggle_selected(holdTile);
+                if (!libraryCtl.menu_open()) libraryCtl.toggle_menu();
+                holdFired = true;
+                dirty = true;
+            }
+        }
         if (!dirty && !interacted && !first_frame && !redrawNext) continue;
         first_frame = false;
         redrawNext = false;
@@ -1404,6 +1422,8 @@ int StreamerApp::run(const Options& opts) {
                 if (hit.action == gui::ActLibViewToggle) { gui::toggleLibraryListMode(); continue; }
                 if (hit.action >= gui::ActLibTileBase) {
                     libraryCtl.toggle_selected(hit.action - gui::ActLibTileBase);
+                    holdTile = hit.action - gui::ActLibTileBase; holdFired = false;
+                    holdT0 = std::chrono::steady_clock::now(); holdX = input.pointerX; holdY = input.pointerY;
                 } else if (hit.action == gui::ActLibDeleteSelected) {
                     app.act(ui::Action::LibraryRemove, -1);
                     if (libraryCtl.menu_open()) libraryCtl.toggle_menu();
