@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(streamer_android LANGUAGES C CXX)
 
-# The Android build is the *same* project, not a fork of it: src_Streamer (a submodule of THIS repository,
+# The phone interface of Streamer. src_Streamer (a submodule of THIS repository) is the backend and the presenters
+# (target streamer_core); everything that draws is gui/ of THIS repository (doc_Streamer/UI_REDESIGN.tex).
+# [older text follows] src_Streamer (a submodule of THIS repository,
 # the platform repository contains the essential one) already knows what to leave out here — its
 # `if(NOT ANDROID)` blocks skip the vendored curl (this platform repository supplies CURL::libcurl, cross-compiled with
 # mbedTLS for the missing NDK TLS, from src_android_ArchiveEngine; arc_tag needs no library), and gui/CMakeLists.txt builds libstreamer_gui.so instead of an executable. The
@@ -11,8 +13,10 @@ project(streamer_android LANGUAGES C CXX)
 # parallel description that drifts.
 set(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/src_Streamer)
 
-# src_VkCanvasLbLaw (with src_VulkanFontEngine) is bundled by src_Streamer itself (third_party/src_VkCanvasLbLaw): nothing to
-# point at. The per-platform glue is NOT in the libraries nor in src_Streamer: it is this repository's own copy
+# src_VkCanvasLbLaw (with src_VulkanFontEngine) is bundled by THIS repository (third_party/src_VkCanvasLbLaw).
+set(VK_CANVAS_DIR   "${CMAKE_CURRENT_LIST_DIR}/third_party/src_VkCanvasLbLaw" CACHE PATH "src_VkCanvasLbLaw (submodule)")
+set(FONT_ENGINE_DIR "${VK_CANVAS_DIR}/src_VulkanFontEngine" CACHE PATH "src_VulkanFontEngine (nested)")
+# The per-platform glue is NOT in the libraries nor in src_Streamer: it is this repository's own copy
 # (glue/android, taken from test_VkCanvasLbLaw/glue/android; recipe doc_VkCanvasLbLaw/recipes/RECIPE_ANDROID.tex).
 set(STREAMER_GLUE_ANDROID_DIR ${CMAKE_CURRENT_SOURCE_DIR}/glue/android CACHE PATH "" FORCE)
 get_filename_component(MINERVARR_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
@@ -66,3 +70,4 @@ configure_file(${UI_MIN_TEXT_SIZE_SRC}
 include(${CMAKE_CURRENT_SOURCE_DIR}/src_android_ArchiveEngine/cmake/ArcAndroidCurl.cmake)
 
 add_subdirectory(${REPO_ROOT} ${CMAKE_BINARY_DIR}/streamer)
+add_subdirectory(gui)
