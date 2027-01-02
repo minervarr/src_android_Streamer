@@ -1037,6 +1037,9 @@ int StreamerApp::run(const Options& opts) {
     float settingsScrollPx = 0.0f;
     float settingsContentH = 0.0f;   // reported by the last draw_settings
     float lastSettingsAreaH = 0.0f;  // and the height it had to fit into
+    float downloadsScrollPx = 0.0f;
+    float downloadsContentH = 0.0f;
+    float lastDownloadsAreaH = 0.0f;
     bool libraryLoaded = false;
 
     enum class Screen { Search, Settings, Library, Downloads, SignIn };
@@ -1046,6 +1049,7 @@ int StreamerApp::run(const Options& opts) {
         ? true : (!start_settings && opts.captureScreens.empty() && settingsCtl.config().accounts.front().auth_token.empty()))
         activeScreen = Screen::SignIn;
     constexpr int kActNavSearch = 9000, kActNavSettings = 9001, kActNavLibrary = 9002, kActNavDownloads = 9003;
+    constexpr int kActOpenDownloadsDetails = 9020;   // the compact download strip
 
     // Everything that invalidates the on-screen library: entering the screen,
     // a delete, or the download directory changing under it.
@@ -1073,8 +1077,9 @@ int StreamerApp::run(const Options& opts) {
             }
             libraryCtl.set_albums(std::move(demo));
             if (captureLibraryRoot == "demo-list" && !gui::libraryListMode()) gui::toggleLibraryListMode();
-        } else
-        libraryCtl.reload();
+        } else {
+            libraryCtl.reload();
+        }
         coverCache.clear();
         libraryScrollPx = 0.0f;
         libraryLoaded = true;
@@ -1172,12 +1177,45 @@ int StreamerApp::run(const Options& opts) {
     effects.accounts_changed = [&] { syncAccounts(); };
     presenter::AppActions app(accountPool, searchCtl, libraryCtl, settingsCtl, dlQueue, effects);
     if (!opts.captureScreens.empty() && opts.captureScreens[0] == "downloads" && opts.captureDemoRows > 0) {   // capture only: fake jobs, no network
-        dlQueue.set_runner([](const presenter::QueueItem& it, const std::function<void(const dl::Progress&)>&) {
-            return it.id.back() != '2';   // one job fails so the Retry row is visible
+        const bool demoRunning = opts.captureDemoRunning;
+        dlQueue.set_runner([demoRunning](const presenter::QueueItem& it, const std::function<void(const dl::Progress&)>& progress) {
+            int index = 0;
+            try { index = std::stoi(it.id.substr(4)); } catch (...) {}
+            if (index == 2) {   // one job fails so the Retry row is visible
+                dl::Progress e;
+                e.error = "Qobuz returned 401 Unauthorized";
+                progress(e);
+                return false;
+            }
+            if (demoRunning && index == 3) {
+                dl::Progress p;
+                p.label = it.title;
+                p.done_tracks = 2;
+                p.total_tracks = it.tracks > 0 ? it.tracks : 8;
+                p.current_track = 3;
+                p.current_track_title = "My Foolish Heart";
+                p.bytes = 180ull * 1024 * 1024;
+                p.total_bytes = 420ull * 1024 * 1024;
+                p.speed_bps = 4.2 * 1048576.0;
+                p.eta_seconds = 57.0;
+                progress(p);
+                std::this_thread::sleep_for(std::chrono::seconds(10));
+            }
+            return true;
         });
+        static const char* kArtists[] = {"Miles Davis", "John Coltrane", "Bill Evans", "Herbie Hancock", "Daft Punk"};
+        static const char* kNames[] = {"Kind of Blue", "A Love Supreme", "Waltz for Debby", "Head Hunters", "Discovery"};
+        static const char* kTracks[] = {"So What", "Acknowledgement", "My Foolish Heart", "Chameleon", "Digital Love"};
         std::vector<presenter::QueueItem> demo;
-        for (int i = 0; i < opts.captureDemoRows; ++i)
-            demo.push_back({"demo" + std::to_string(i), i % 2 ? "Kind of Blue \xE2\x80\x94 Miles Davis" : "A Love Supreme \xE2\x80\x94 John Coltrane", "album", 0});
+        for (int i = 0; i < opts.captureDemoRows; ++i) {
+            const bool album = i % 3 != 2;
+            demo.push_back({"demo" + std::to_string(i),
+                            album ? kNames[i % 5] : kTracks[i % 5],
+                            album ? "album" : "track",
+                            album ? 420000000ull : 42000000ull,
+                            kArtists[i % 5],
+                            album ? 8 + i % 5 : 1});
+        }
         dlQueue.enqueue({}, demo);
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
     }
@@ -1199,6 +1237,42 @@ int StreamerApp::run(const Options& opts) {
     bool holdFired = false;
     std::chrono::steady_clock::time_point holdT0;
     float holdX = 0.0f, holdY = 0.0f;
+
+    // Switching scenes drops every hit rect from the previous screen and
+    // every transient interaction (drag, menu, hold, scroll, focus) so a
+    // click on the new scene can never land on the old one's table or bar.
+    auto resetSceneState = [&] {
+        hits.clear();
+        auto widths = tableInteraction.columnWidthsPx;
+        tableInteraction = gui::TableInteraction{};
+        tableInteraction.columnWidthsPx = std::move(widths);
+        tableScrollPx = 0.0f;
+        libraryCtl.close_menu();
+        if (libraryCtl.delete_pending()) libraryCtl.cancel_delete();
+        libraryScrollPx = 0.0f;
+        settingsScrollPx = 0.0f;
+        settingsContentH = 0.0f;
+        lastSettingsAreaH = 0.0f;
+        downloadsScrollPx = 0.0f;
+        downloadsContentH = 0.0f;
+        lastDownloadsAreaH = 0.0f;
+        focusedField = -1;
+        accountListHover = -1;
+        imeField = nullptr;
+        holdTile = -1;
+        holdFired = false;
+    };
+    auto changeScreen = [&](Screen s) {
+        activeScreen = s;
+        resetSceneState();
+        int arg = 0;
+        if (s == Screen::Library) arg = (int)presenter::Screen::Library;
+        else if (s == Screen::Downloads) arg = (int)presenter::Screen::Downloads;
+        else if (s == Screen::Settings) arg = (int)presenter::Screen::Settings;
+        app.act(ui::Action::OpenScreen, arg);
+        if (s == Screen::Library && !libraryLoaded) reloadLibrary();
+        markDirty();
+    };
 
     while (running() && !host_->quitRequested()) {
         beginFrame();
@@ -1338,7 +1412,8 @@ int StreamerApp::run(const Options& opts) {
         // screen that drew `hits` last frame is still the right one to
         // interpret them against.)
         int hoverRow = -1, hoverHeaderCol = -1, hoveredAction = -1;
-        for (auto& hit : hits) {
+        for (size_t hi = 0; hi < hits.size(); ++hi) {
+            const gui::Hit hit = hits[hi];
             if (!hit.rect.contains(input.pointerX, input.pointerY)) continue;
             hoveredAction = hit.action;
             if (activeScreen == Screen::Search) {
@@ -1353,14 +1428,25 @@ int StreamerApp::run(const Options& opts) {
 
             if (!input.pointerWentDown) continue;
 
-            if (hit.action == kActNavSearch) { app.act(ui::Action::OpenScreen, (int)presenter::Screen::Search); activeScreen = Screen::Search; continue; }
-            if (hit.action == kActNavDownloads) { app.act(ui::Action::OpenScreen, (int)presenter::Screen::Downloads); activeScreen = Screen::Downloads; continue; }
-            if (hit.action == kActNavSettings) { app.act(ui::Action::OpenScreen, (int)presenter::Screen::Settings); activeScreen = Screen::Settings; continue; }
+            if (hit.action == kActNavSearch) {
+                changeScreen(Screen::Search);
+                hoveredAction = -1; hoverRow = -1; hoverHeaderCol = -1; accountListHover = -1;
+                break;
+            }
+            if (hit.action == kActNavDownloads || hit.action == kActOpenDownloadsDetails) {
+                changeScreen(Screen::Downloads);
+                hoveredAction = -1; hoverRow = -1; hoverHeaderCol = -1; accountListHover = -1;
+                break;
+            }
+            if (hit.action == kActNavSettings) {
+                changeScreen(Screen::Settings);
+                hoveredAction = -1; hoverRow = -1; hoverHeaderCol = -1; accountListHover = -1;
+                break;
+            }
             if (hit.action == kActNavLibrary) {
-                app.act(ui::Action::OpenScreen, (int)presenter::Screen::Library);
-                activeScreen = Screen::Library;
-                if (!libraryLoaded) reloadLibrary();   // also drops the cover textures and applies a capture's root
-                continue;
+                changeScreen(Screen::Library);   // also loads the library / applies a capture's root
+                hoveredAction = -1; hoverRow = -1; hoverHeaderCol = -1; accountListHover = -1;
+                break;
             }
 
             if (activeScreen == Screen::SignIn) {
@@ -1368,7 +1454,9 @@ int StreamerApp::run(const Options& opts) {
                     if (app.act(ui::Action::SignIn, 0,
                                 settingsFields[gui::FieldEmail].text + "\n" + settingsFields[gui::FieldPassword].text)) {
                         loadedAccountIdx = -1;
-                        activeScreen = Screen::Search;
+                        changeScreen(Screen::Search);
+                        hoveredAction = -1; hoverRow = -1; hoverHeaderCol = -1; accountListHover = -1;
+                        break;
                     }
                     settingsFields[gui::FieldPassword] = widgets::TextFieldState{};
                 } else if (hit.action >= gui::ActFieldFocusBase && hit.action < gui::ActFieldFocusBase + gui::FieldCount) {
@@ -1589,9 +1677,8 @@ int StreamerApp::run(const Options& opts) {
                 } else if (app.act(ui::Action::SignIn, 0, settingsFields[gui::FieldEmail].text + "\n" +
                                                         settingsFields[gui::FieldPassword].text)) {
                     loadedAccountIdx = -1;
-                    activeScreen = Screen::Search;
                     settingsFields[gui::FieldPassword] = widgets::TextFieldState{};
-                    imeField = nullptr;
+                    changeScreen(Screen::Search);
                 }
             }
         } else if (activeScreen == Screen::Search) {
@@ -1651,6 +1738,12 @@ int StreamerApp::run(const Options& opts) {
                     area, (int)libraryCtl.visible().size(), rowH);
                 float maxScroll = std::max(0.0f, contentH - area.h * 0.5f);
                 libraryScrollPx = std::clamp(libraryScrollPx, 0.0f, maxScroll);
+            }
+        } else if (activeScreen == Screen::Downloads) {
+            if (input.keyWentDown(key::Escape)) downloadsScrollPx = 0.0f;
+            if (input.wheelDelta != 0.0f) {
+                downloadsScrollPx -= input.wheelDelta * rowH;
+                downloadsScrollPx = std::clamp(downloadsScrollPx, 0.0f, downloadsContentH);
             }
         } else {
             // Touch drags arrive here as wheel events too (android_host
@@ -1869,8 +1962,8 @@ int StreamerApp::run(const Options& opts) {
             // screen that started the download; it still gets its own space,
             // because a progress bar drawn on top of the last row of results
             // costs the user the row.
-            const bool showStrip = dlActive || dlDone || !dlNote.empty();
-            const float stripH = showStrip ? rowH * 0.95f + h * 0.024f : 0.0f;
+            const bool showStrip = activeScreen != Screen::Downloads && (dlActive || dlDone || !dlNote.empty());
+            const float stripH = showStrip ? gui::downloadStripHeight(rowH) + h * 0.024f : 0.0f;
 
             const float areaY = narrow ? h * 0.02f + safe.top : navRow.y + navRow.h + h * 0.02f;
             const float areaBottom = narrow ? navRow.y - h * 0.012f - stripH : h * 0.96f - safe.bottom - stripH;
@@ -1888,7 +1981,10 @@ int StreamerApp::run(const Options& opts) {
                 gui::draw_signin(canvas, area, settingsFields, focusedField, settingsCtl.last_error(), hoveredAction,
                                  input.pointerDown, rowH, hits);
             } else if (activeScreen == Screen::Downloads) {
-                gui::draw_downloads(canvas, area, dls, rowH, hoveredAction, input.pointerDown, hits);
+                lastDownloadsAreaH = area.h;
+                downloadsContentH = gui::draw_downloads(canvas, area, dls, rowH, downloadsScrollPx,
+                                                        hoveredAction, input.pointerDown, hits);
+                if (downloadsScrollPx > downloadsContentH) downloadsScrollPx = downloadsContentH;
             } else if (activeScreen == Screen::Library) {
                 coverCache.beginFrame();
                 gui::draw_library(canvas, area, libraryCtl, coverCache, libraryScrollPx, rowH,
@@ -1931,53 +2027,15 @@ int StreamerApp::run(const Options& opts) {
             // with a carriage-return meter on a terminal; there is none here,
             // and on Android there is nowhere for one to be.
             if (showStrip) {
-                const float sh = rowH * 0.95f;
+                const float sh = gui::downloadStripHeight(rowH);
                 const float sy = narrow ? navRow.y - h * 0.012f - sh : h * 0.96f - safe.bottom - sh;
                 const float sx = contentX, sw = contentW;
                 // Same reason as the nav band above: text does not clip.
                 canvas.rect(0.0f, sy, w, narrow ? sh + h * 0.012f : h - sy, theme::kBackground);   // narrow: stop above the nav band
-                canvas.rect(sx, sy, sw, sh, theme::kPanel, sh * 0.2f);
-
-                // Bytes, not tracks: a 20-track album whose first track is
-                // half done is 2% through, and a bar that says otherwise is
-                // the kind of progress bar people learn to distrust.
-                float frac = dlp.total_bytes > 0
-                    ? (float)((double)dlp.bytes / (double)dlp.total_bytes) : 0.0f;
-                if (frac > 1.0f) frac = 1.0f;
-                if (!dlActive && dlNote.empty()) frac = 1.0f;
-                canvas.rect(sx, sy + sh - sh * 0.12f, sw * frac, sh * 0.12f,
-                            dlNote.empty() ? theme::kAccent : theme::kDanger);
-
-                std::string line;
-                if (!dlNote.empty() && !dlActive) {
-                    line = dlNote;
-                } else {
-                    if (dlQueueTotal > 1) {
-                        int at = dlQueueDone + (dlActive ? 1 : 0);
-                        if (at > dlQueueTotal) at = dlQueueTotal;
-                        line = "[" + std::to_string(at) + "/" +
-                               std::to_string(dlQueueTotal) + "] ";
-                    }
-                    line += dlp.label;
-                    if (dlp.total_tracks > 1)
-                        line += "  " + std::to_string(dlp.done_tracks) + "/" +
-                                std::to_string(dlp.total_tracks);
-                    char buf[128];
-                    std::snprintf(buf, sizeof buf, "   %d%%   %.1f MB   %.1f MB/s",
-                                  (int)(frac * 100.0f + 0.5f),
-                                  (double)dlp.bytes / 1048576.0,
-                                  dlp.speed_bps / 1048576.0);
-                    line += buf;
-                    if (dlActive && dlp.eta_seconds >= 0) {
-                        int secs = (int)(dlp.eta_seconds + 0.5);
-                        std::snprintf(buf, sizeof buf, "   ETA %02d:%02d",
-                                      secs / 60, secs % 60);
-                        line += buf;
-                    }
-                    if (!dlActive) line = "Done — " + line;
-                }
-                textOf(canvas).text(line, sx + sh * 0.4f, sy + sh * 0.32f, sh * 0.34f,
-                            dlNote.empty() ? theme::kText : theme::kDanger);
+                gui::draw_download_strip(canvas, sx, sy, sw, sh, dls, rowH,
+                                         hoveredAction == kActOpenDownloadsDetails,
+                                         input.pointerDown, kActOpenDownloadsDetails,
+                                         /*clickable=*/true, hits);
             }
         }
 
@@ -2020,6 +2078,7 @@ int StreamerApp::run(const Options& opts) {
 
             if (++captureIdx >= opts.captureScreens.size()) return 0;
             applyCaptureScreen(opts.captureScreens[captureIdx]);
+            resetSceneState();
             // The next screen has to be DRAWN, and nothing in a headless run
             // will mark the frame dirty on its own — there is no pointer to
             // move and no compositor to send an expose.
