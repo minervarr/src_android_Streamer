@@ -1771,6 +1771,46 @@ int StreamerApp::run(const Options& opts) {
             keyboardBoundField = imeField;
         }
 
+        // Keep the platform's desktop text-input state (Wayland text-input-v3
+        // with Fcitx5/IBus) on the active field: its text, caret, selection
+        // anchor and caret rectangle (taken from last frame's Hit geometry).
+        // No-op on Android, whose EditText owns the input method already.
+        {
+            widgets::TextFieldState* tiField = nullptr;
+            int tiAction = -1;
+            bool tiPassword = false;
+            if (!widget_preview && !theme_preview) {
+                if (activeScreen == Screen::Search) {
+                    tiField = &queryField;
+                    tiAction = gui::ActQueryFieldClick;
+                } else if (activeScreen == Screen::Library && !libraryCtl.delete_pending()) {
+                    tiField = &libraryFilter;
+                    tiAction = gui::ActLibFilterClick;
+                } else if ((activeScreen == Screen::SignIn || activeScreen == Screen::Settings) &&
+                           focusedField >= 0 && focusedField < gui::FieldCount) {
+                    tiField = &settingsFields[focusedField];
+                    tiAction = gui::ActFieldFocusBase + focusedField;
+                    tiPassword = (focusedField == gui::FieldPassword);
+                }
+            }
+            if (tiField) {
+                LayoutRect tiArea{};
+                for (const auto& hit : hits) {
+                    if (hit.action != tiAction) continue;
+                    tiArea = {(int)hit.rect.x, (int)hit.rect.y,
+                              (int)(hit.rect.x + hit.rect.w),
+                              (int)(hit.rect.y + hit.rect.h)};
+                    break;
+                }
+                if (tiArea.right <= tiArea.left || tiArea.bottom <= tiArea.top)
+                    tiArea = {0, 0, w > 0 ? (int)w : 1, h > 0 ? (int)h : 1};
+                host_->setTextInputState(tiField->text, tiField->cursorByte,
+                                         tiField->selectionAnchor, tiArea, tiPassword);
+            } else {
+                host_->clearTextInputState();
+            }
+        }
+
         if (widget_preview) {
             static int sortCol = 1;
             static bool sortAsc = true;

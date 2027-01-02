@@ -58,8 +58,7 @@ if(NOT UI_MIN_TEXT_SIZE_SRC)
         "It is generated from streamer's own fonts by a host tool that cannot "
         "run under the NDK cross-compiler, so a desktop build has to produce it "
         "first:\n"
-        "  (in test_Streamer) scripts/linux/build.sh --debug -DSTREAMER_GUI=ON "
-        "-DVCE_SLANGC=/opt/shader-slang/bin/slangc")
+        "  (in src_linux_Streamer) scripts/build.sh --debug")
 endif()
 message(STATUS "ui_min_text_size.gen.h taken from ${UI_MIN_TEXT_SIZE_SRC}")
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/generated)
