@@ -140,6 +140,7 @@ struct Update {
 
     bool committed = false;   // user accepted (IME action / Enter)
     bool dismissed = false;   // IME went away on its own (back gesture)
+    bool backPressed = false; // system Back gesture (not while the IME took it)
 
     // How much of the bottom edge the keyboard covers, 0 when it is down.
     // The display CUTOUT is not here — that is read natively in safe_area.cc,

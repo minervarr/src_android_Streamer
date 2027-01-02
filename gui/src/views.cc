@@ -1023,6 +1023,17 @@ float draw_settings(Canvas& c, const Rect& area, const settings::SettingsControl
         if (!status.empty())
             textOf(c).text(status, rightCol.x, ry, theme::textSmall(rowH), theme::kDim);
         ry += rowH;
+
+        // The visible way out of the fullscreen app. It only asks; the
+        // confirmation modal (or Enter at the prompt) performs the exit.
+        ry += rowH * 0.4f;
+        Rect exitRect = {rightCol.x, ry, rightCol.w * 0.3f, rowH * 1.1f};
+        theme::button(c, exitRect.x, exitRect.y, exitRect.w, exitRect.h,
+                      ui::text(ui::Text::ExitButton), theme::ButtonKind::Secondary,
+                      btnState(hoveredAction, pointerDown, ActSettingsExit),
+                      theme::gap(rowH));
+        hits.push_back({exitRect, ActSettingsExit});
+        ry += rowH * 1.5f;
     }
 
     c.clearClip();

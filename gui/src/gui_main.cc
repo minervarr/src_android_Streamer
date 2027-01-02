@@ -25,6 +25,7 @@
 #include "streamer_app.hh"
 #include "ui_orientation.hh"  // app_shell: the ONE portrait/landscape rule
 #include "theme.hh"
+#include "text_util.hh"
 #include "views.hh"
 #include "downloads_view.hh"
 #include "signin_view.hh"
@@ -864,17 +865,19 @@ int app_shell_main(int argc, char** argv) {
         if (std::strcmp(argv[i], "--capture") == 0 && i + 1 < argc) opts.capturePath = argv[++i];
     }
 
-    StreamerApp app;
-    // On Android the host is INJECTED rather than manufactured: an AndroidHost
-    // needs the android_app* that only android_main() is ever handed, so
-    // make_host() there returns null by design. g_injected_host is what
-    // android_main.cc leaves for us.
+    // Own the host BEFORE the app: C++ destroys locals in reverse order, so
+    // the app (and the Renderer inside it) is torn down while the window and
+    // its Vulkan surface provider still exist. The old order destroyed the
+    // host first and made Renderer's destructor touch a dead surface (core
+    // dump on exit). On Android the host is INJECTED from android_main(), so
+    // the app is destroyed there before the host anyway.
     std::unique_ptr<Host> owned;
     Host* host = g_injected_host;
     if (!host) {
         owned = make_host();
         host = owned.get();
     }
+    StreamerApp app;
     if (!host || !host->init(&app)) {
         std::fprintf(stderr, "[x] failed to initialize the GUI host\n");
         return 1;
@@ -1050,6 +1053,7 @@ int StreamerApp::run(const Options& opts) {
         activeScreen = Screen::SignIn;
     constexpr int kActNavSearch = 9000, kActNavSettings = 9001, kActNavLibrary = 9002, kActNavDownloads = 9003;
     constexpr int kActOpenDownloadsDetails = 9020;   // the compact download strip
+    constexpr int kActQuitConfirm = 9030, kActQuitCancel = 9031;
 
     // Everything that invalidates the on-screen library: entering the screen,
     // a delete, or the download directory changing under it.
@@ -1199,7 +1203,7 @@ int StreamerApp::run(const Options& opts) {
                 p.speed_bps = 4.2 * 1048576.0;
                 p.eta_seconds = 57.0;
                 progress(p);
-                std::this_thread::sleep_for(std::chrono::seconds(10));
+                std::this_thread::sleep_for(std::chrono::seconds(2));
             }
             return true;
         });
@@ -1237,6 +1241,7 @@ int StreamerApp::run(const Options& opts) {
     bool holdFired = false;
     std::chrono::steady_clock::time_point holdT0;
     float holdX = 0.0f, holdY = 0.0f;
+    bool quitPrompt = opts.captureQuitPrompt;
 
     // Switching scenes drops every hit rect from the previous screen and
     // every transient interaction (drag, menu, hold, scroll, focus) so a
@@ -1259,6 +1264,7 @@ int StreamerApp::run(const Options& opts) {
         focusedField = -1;
         accountListHover = -1;
         imeField = nullptr;
+        quitPrompt = false;
         holdTile = -1;
         holdFired = false;
     };
@@ -1303,6 +1309,9 @@ int StreamerApp::run(const Options& opts) {
         // installed above), so the frame happens when the numbers change
         // rather than ten times a second in the hope that they have.
         host_->pump(/*haveWork=*/glyphsPending);
+        // The host's close request called shutdown(), or the in-app quit
+        // prompt set running_ = false. Stop before touching the Renderer.
+        if (!running() || host_->quitRequested()) break;
 
         // No surface, no frame. Android destroys the Renderer under us on
         // APP_CMD_TERM_WINDOW; everything below this line — starting with
@@ -1428,6 +1437,17 @@ int StreamerApp::run(const Options& opts) {
 
             if (!input.pointerWentDown) continue;
 
+            if (hit.action == kActQuitConfirm) {
+                quitPrompt = false;
+                running_ = false;
+                hoveredAction = -1; hoverRow = -1; hoverHeaderCol = -1; accountListHover = -1;
+                break;
+            }
+            if (hit.action == kActQuitCancel) {
+                quitPrompt = false;
+                hoveredAction = -1; hoverRow = -1; hoverHeaderCol = -1; accountListHover = -1;
+                break;
+            }
             if (hit.action == kActNavSearch) {
                 changeScreen(Screen::Search);
                 hoveredAction = -1; hoverRow = -1; hoverHeaderCol = -1; accountListHover = -1;
@@ -1638,6 +1658,8 @@ int StreamerApp::run(const Options& opts) {
                     settingsCtl.restore_from();
                 } else if (hit.action == gui::ActReadableList) {
                     settingsCtl.write_readable();
+                } else if (hit.action == gui::ActSettingsExit) {
+                    quitPrompt = true;
                 } else if (hit.action == gui::ActBrowseDownloadDir) {
                     host_->pickDirectory([&](const std::string& path) {
                         if (!path.empty()) {
@@ -1663,8 +1685,29 @@ int StreamerApp::run(const Options& opts) {
             }
         }
 
+        if (!running_) break;
+
+        // Quit confirmation (MatrixPlayer's pattern): Enter quits, Escape stays,
+        // any other key withdraws the prompt and then does its ordinary job.
+        // Clicks on the modal buttons are dispatched through `hits` above.
+        bool escapeConsumed = false;
+        if (quitPrompt) {
+            if (input.keyWentDown(key::Enter)) {
+                quitPrompt = false;
+                running_ = false;
+            } else if (input.keyWentDown(key::Escape) && !imeField) {
+                quitPrompt = false;
+                escapeConsumed = true;
+            } else if (!input.keysWentDown.empty() || !input.typedCodepoints.empty() || input.textEdited) {
+                quitPrompt = false;
+            }
+        }
+        if (!running_) break;
+        const bool escapeDown = input.keyWentDown(key::Escape) && !escapeConsumed && !imeField;
+
         if (activeScreen == Screen::SignIn) {
             if (focusedField < 0) focusedField = gui::FieldEmail;
+            if (escapeDown) quitPrompt = true;
             if (widgets::textFieldHandleInput(settingsFields[focusedField], input, &clipboardIo))
                 ensureGlyphsFor(settingsFields[focusedField].text);
             if (input.keyWentDown(key::Enter)) {
@@ -1700,9 +1743,12 @@ int StreamerApp::run(const Options& opts) {
             }
             if (input.ctrlDown && input.keyWentDown(key::Space) && hoverRow >= 0)
                 app.act(ui::Action::ToggleSelect, hoverRow);
-            if (input.keyWentDown(key::Escape)) {
+            if (escapeDown) {
                 if (searchCtl.filters_open()) searchCtl.toggle_filters();
-                else app.act(ui::Action::ClearSelection);
+                else if (searchCtl.cheatsheet_open()) searchCtl.toggle_cheatsheet();
+                else if (searchCtl.selection_sheet_open()) searchCtl.toggle_selection_sheet();
+                else if (!searchCtl.selected().empty()) app.act(ui::Action::ClearSelection);
+                else quitPrompt = true;
             }
             if (widgets::textFieldHandleInput(queryField, input, &clipboardIo))
                 ensureGlyphsFor(queryField.text);
@@ -1716,9 +1762,13 @@ int StreamerApp::run(const Options& opts) {
                 tableScrollPx = std::clamp(tableScrollPx, 0.0f, maxScroll);
             }
         } else if (activeScreen == Screen::Library) {
-            // Escape backs out of the confirm modal — a destructive dialog
-            // must be dismissible without aiming at a button.
-            if (input.keyWentDown(key::Escape)) libraryCtl.cancel_delete();
+            // Escape backs out of the confirm modal, then the context menu,
+            // then the screen to Search.
+            if (escapeDown) {
+                if (libraryCtl.delete_pending()) libraryCtl.cancel_delete();
+                else if (libraryCtl.menu_open()) libraryCtl.close_menu();
+                else changeScreen(Screen::Search);
+            }
             // Typing filters the library as you go (the field is always focused on this screen).
             if (!libraryCtl.delete_pending()) {
                 const std::string before = libraryFilter.text;
@@ -1740,12 +1790,16 @@ int StreamerApp::run(const Options& opts) {
                 libraryScrollPx = std::clamp(libraryScrollPx, 0.0f, maxScroll);
             }
         } else if (activeScreen == Screen::Downloads) {
-            if (input.keyWentDown(key::Escape)) downloadsScrollPx = 0.0f;
+            if (escapeDown) {
+                if (downloadsScrollPx > 0.0f) downloadsScrollPx = 0.0f;
+                else changeScreen(Screen::Search);
+            }
             if (input.wheelDelta != 0.0f) {
                 downloadsScrollPx -= input.wheelDelta * rowH;
                 downloadsScrollPx = std::clamp(downloadsScrollPx, 0.0f, downloadsContentH);
             }
         } else {
+            if (escapeDown) changeScreen(Screen::Search);
             // Touch drags arrive here as wheel events too (android_host
             // synthesises them past the tap slop), so this is what makes the
             // stacked settings screen reachable with a finger.
@@ -2036,6 +2090,40 @@ int StreamerApp::run(const Options& opts) {
                                          hoveredAction == kActOpenDownloadsDetails,
                                          input.pointerDown, kActOpenDownloadsDetails,
                                          /*clickable=*/true, hits);
+            }
+            if (quitPrompt) {
+                // Quit confirmation, drawn over everything and owning all hits:
+                // no click can reach the screen or chrome underneath.
+                hits.clear();
+                const float panelW = std::min(w * 0.6f, rowH * 16.0f);
+                const float panelH = rowH * 4.3f;
+                const float px = (w - panelW) * 0.5f;
+                const float py = (h - panelH) * 0.5f;
+                canvas.rect(0.0f, 0.0f, w, h, {0.0f, 0.0f, 0.0f, 0.72f});
+                textOf(canvas).occlude(0.0f, 0.0f, w, h);
+                // kTrack (one step lighter than kPanel) so the kPanel buttons
+                // inside the dialog are visible against it.
+                canvas.rect(px, py, panelW, panelH, theme::kTrack, theme::radius(rowH));
+                const float padX = rowH * 0.7f;
+                textOf(canvas).text(ui::text(ui::Text::QuitTitle), px + padX, py + theme::pad(rowH),
+                                    rowH * 0.68f, theme::kText);
+                textOf(canvas).text(truncateToWidth(canvas, ui::text(ui::Text::QuitHint),
+                                                   panelW - padX * 2.0f, theme::textBody(rowH), FontStyle::Roman),
+                                    px + padX, py + rowH * 1.4f, theme::textBody(rowH), theme::kDim);
+                const float btnW = (panelW - padX * 2.0f - rowH * 0.4f) * 0.5f;
+                const float btnH = rowH * 1.2f;
+                const float btnY = py + panelH - btnH - theme::pad(rowH);
+                const bool stayHover = hoveredAction == kActQuitCancel;
+                const bool quitHover = hoveredAction == kActQuitConfirm;
+                theme::button(canvas, px + padX, btnY, btnW, btnH, ui::text(ui::Text::StayButton),
+                              theme::ButtonKind::Secondary,
+                              {stayHover, stayHover && input.pointerDown, false}, btnH * 0.2f);
+                hits.push_back({{px + padX, btnY, btnW, btnH}, kActQuitCancel});
+                const float qx = px + padX + btnW + rowH * 0.4f;
+                theme::button(canvas, qx, btnY, btnW, btnH, ui::text(ui::Text::QuitButton),
+                              theme::ButtonKind::Danger,
+                              {quitHover, quitHover && input.pointerDown, false}, btnH * 0.2f);
+                hits.push_back({{qx, btnY, btnW, btnH}, kActQuitConfirm});
             }
         }
 

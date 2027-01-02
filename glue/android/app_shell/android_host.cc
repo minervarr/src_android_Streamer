@@ -288,6 +288,9 @@ void AndroidHost::drainActivity() {
     // Escape: "I am done with this field, and I did not accept it."
     if (u.committed) owner_->onKeyDownPortable(key::Enter);
     if (u.dismissed) owner_->onKeyDownPortable(key::Escape);
+    // System Back is the same "one step out" as Escape, unless the IME
+    // consumed that back gesture to close the keyboard.
+    if (u.backPressed && !u.dismissed) owner_->onNavBack();
 
     if (u.imeInsetChanged && u.imeBottom != imeBottom_) {
         imeBottom_ = u.imeBottom;

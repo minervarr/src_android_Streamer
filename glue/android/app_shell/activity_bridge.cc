@@ -30,6 +30,7 @@ struct Pending {
     size_t      cursorByte = 0;
     bool        committed = false;
     bool        dismissed = false;
+    bool        backPressed = false;
 
     // Under the SAME lock, not in a bare int beside it: written by the UI
     // thread and read by the app thread, which is a data race whatever the
@@ -248,7 +249,7 @@ void request_orientation(int mode) {
 bool drain(Update& out) {
     std::lock_guard<std::mutex> lock(g_pending.mu);
     if (!g_pending.hasText && !g_pending.committed &&
-        !g_pending.dismissed && !g_pending.imeInsetChanged)
+        !g_pending.dismissed && !g_pending.backPressed && !g_pending.imeInsetChanged)
         return false;
 
     out.hasText = g_pending.hasText;
@@ -259,12 +260,14 @@ bool drain(Update& out) {
     }
     out.committed       = g_pending.committed;
     out.dismissed       = g_pending.dismissed;
+    out.backPressed     = g_pending.backPressed;
     out.imeInsetChanged = g_pending.imeInsetChanged;
     if (out.imeInsetChanged) out.imeBottom = g_pending.imeBottom;
 
     g_pending.hasText         = false;
     g_pending.committed       = false;
     g_pending.dismissed       = false;
+    g_pending.backPressed     = false;
     g_pending.imeInsetChanged = false;
     return true;
 }
@@ -316,6 +319,15 @@ Java_io_nava_appshell_AppShellActivity_nativeOnKeyboardHidden(JNIEnv*, jclass) {
     {
         std::lock_guard<std::mutex> lock(g_pending.mu);
         g_pending.dismissed = true;
+    }
+    ring();
+}
+
+JNIEXPORT void JNICALL
+Java_io_nava_appshell_AppShellActivity_nativeOnBackPressed(JNIEnv*, jclass) {
+    {
+        std::lock_guard<std::mutex> lock(g_pending.mu);
+        g_pending.backPressed = true;
     }
     ring();
 }

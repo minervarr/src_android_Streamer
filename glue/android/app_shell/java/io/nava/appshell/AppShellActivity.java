@@ -98,6 +98,9 @@ public class AppShellActivity extends NativeActivity {
     /** The IME went away without the native side asking (back gesture). */
     private static native void nativeOnKeyboardHidden();
 
+    /** The system Back gesture, forwarded as the app's Escape/back step. */
+    private static native void nativeOnBackPressed();
+
     /**
      * How many pixels of the bottom of our window the on-screen keyboard is
      * currently covering. Zero when it is down.
@@ -202,6 +205,13 @@ public class AppShellActivity extends NativeActivity {
             // before WindowInsets.Type existed.
             return v.onApplyWindowInsets(insets);
         });
+    }
+
+    @Override
+    public void onBackPressed() {
+        // Back is the app's one-step-out / quit prompt, never an abrupt
+        // finish: the native side decides whether to leave the home screen.
+        nativeOnBackPressed();
     }
 
     // ---- up-calls FROM C++ -------------------------------------------------

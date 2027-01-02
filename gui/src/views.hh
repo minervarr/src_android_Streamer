@@ -95,6 +95,7 @@ enum SettingsAction : int {
     ActBackupLibrary,          // write one file that can rebuild the library
     ActRestoreBackup,          // re-download everything such a file describes
     ActReadableList,           // dump that file's names as readable text
+    ActSettingsExit,           // ask for exit confirmation
     ActAccountListBase   = 100,  // + account index
     ActQualityBase       = 200,  // + quality index (mp3/flac/flac-hi/flac-ultra)
     ActLanguageBase      = 300,  // + language index (en/es)

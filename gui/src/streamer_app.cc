@@ -1,5 +1,7 @@
 #include "streamer_app.hh"
 
+#include "keys.hh"   // vk_canvas: the portable key:: space
+
 #include <cstdio>
 
 namespace {
@@ -71,4 +73,8 @@ bool StreamerApp::onSurfaceRecreated() {
     }
     dirty_ = true;
     return true;
+}
+
+void StreamerApp::onNavBack() {
+    onKeyDownPortable(key::Escape);
 }
