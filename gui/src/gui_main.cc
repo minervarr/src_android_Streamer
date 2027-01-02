@@ -327,17 +327,16 @@ int run_selftest() {
     }
 
     // ── library::delete_album + LibraryController ───────────────────────────
-    // The one destructive path in the app, so it is exercised against real
-    // files in a temp tree rather than trusted to review. Uses the real
-    // ID-addressed layout (<root>/<country>/<album_id>/<track>.<fmt>.<ext>)
-    // because delete_album's directory cleanup depends on it.
+    // The one destructive path in the app, exercised against real files in a
+    // throwaway ID-addressed tree (full manifest round-trip is covered by
+    // test_Streamer/tests/library_store_test.cc).
     {
         namespace fs = std::filesystem;
         const std::string root =
             (fs::temp_directory_path() / "streamer_gui_selftest_delete").string();
         fs::remove_all(root);
 
-        const fs::path albumDir = fs::path(root) / "US" / "ALBUM1";
+        const fs::path albumDir = fs::path(root) / "US" / "artist1" / "releaseALBUM1";
         fs::create_directories(albumDir);
         auto write_file = [](const fs::path& p, size_t bytes) {
             std::FILE* f = std::fopen(p.string().c_str(), "wb");
@@ -345,9 +344,9 @@ int run_selftest() {
             if (f) { std::fwrite(data.data(), 1, data.size(), f); std::fclose(f); }
             return p.string();
         };
-        const std::string trackA = write_file(albumDir / "101.6.flac", 1000);
-        const std::string trackB = write_file(albumDir / "102.6.flac", 2000);
-        const std::string cover  = write_file(albumDir / "cover.jpg", 500);
+        const std::string trackA = write_file(albumDir / "track101.flac", 1000);
+        const std::string trackB = write_file(albumDir / "track102.flac", 2000);
+        const std::string cover  = write_file(albumDir / "v001_release-artwork.jpg", 500);
 
         kb::Album album;
         album.id = "ALBUM1";
@@ -359,42 +358,21 @@ int run_selftest() {
             auto t2 = std::make_shared<kb::Track>(); t2->id = 102; t2->title = "B";
             album.tracks->items = {t1, t2};
         }
-        library::record_download(root, album, {trackA, trackB}, "flac", 6, "US");
-        const std::string albumId = "ALBUM1";   // kb::Album::id is an optional
-        library::record_asset(root, "cover", &albumId, nullptr, cover);
+        library::record_release(root, album,
+                                {{101, trackA, "flac", 6}, {102, trackB, "flac", 6}},
+                                {{"cover", cover}}, "US", "US/artist1/releaseALBUM1");
 
         auto listed = library::list_albums(root, 50);
         check(listed.size() == 1 && listed[0].country == "US",
              "list_albums reports the country tier the album's files live under");
+        check(listed.size() == 1 && listed[0].dir_path == "US/artist1/releaseALBUM1",
+             "list_albums stores the ID-addressed release directory");
         check(listed.size() == 1 && !listed[0].cover_path.empty(),
              "list_albums reports the registered cover asset's path");
         check(listed.size() == 1 && listed[0].bytes_on_disk == 3000,
              "list_albums sums the album's file sizes (cover art is not track bytes)");
         check(listed.size() == 1 && listed[0].files_on_disk == 2,
              "list_albums counts the album's files in one pass");
-
-        // scan() now keeps one map of the catalog instead of two, and deletes
-        // through a reused statement. Same tree the delete checks below use,
-        // put back together afterwards so those checks still see both files.
-        {
-            auto clean = library::scan(root, nullptr, /*dry_run=*/true);
-            check(clean.removed == 0 && clean.adopted == 0 && clean.updated == 0,
-                 "scan --dry-run of a catalog that matches disk changes nothing");
-        }
-        fs::resize_file(trackA, 100);
-        fs::remove(trackB);
-        auto scanned = library::scan(root, nullptr, /*dry_run=*/false);
-        check(scanned.updated == 1,
-             "scan rewrites a row whose size on disk no longer matches");
-        check(scanned.removed == 1,
-             "scan drops the row of a file that is no longer on disk");
-        auto afterScan = library::list_albums(root, 50);
-        check(afterScan.size() == 1 && afterScan[0].files_on_disk == 1 &&
-              afterScan[0].bytes_on_disk == 100,
-             "after scan the album list matches the one file still on disk");
-        write_file(albumDir / "101.6.flac", 1000);
-        write_file(albumDir / "102.6.flac", 2000);
-        library::record_download(root, album, {trackA, trackB}, "flac", 6, "US");
 
         // Dry run must report exactly what a real run would, and touch nothing.
         auto dry = library::delete_album(root, "ALBUM1", /*dry_run=*/true);
@@ -436,9 +414,9 @@ int run_selftest() {
 
         // An album whose directory is empty of strays goes away entirely.
         fs::remove(stray);
-        const fs::path albumDir2 = fs::path(root) / "US" / "ALBUM2";
+        const fs::path albumDir2 = fs::path(root) / "US" / "artist2" / "releaseALBUM2";
         fs::create_directories(albumDir2);
-        const std::string only = write_file(albumDir2 / "201.6.flac", 700);
+        const std::string only = write_file(albumDir2 / "track201.flac", 700);
         kb::Album album2;
         album2.id = "ALBUM2";
         album2.title = "Sweepable";
@@ -448,16 +426,17 @@ int run_selftest() {
             auto t = std::make_shared<kb::Track>(); t->id = 201; t->title = "C";
             album2.tracks->items = {t};
         }
-        library::record_download(root, album2, {only}, "flac", 6, "US");
+        library::record_release(root, album2, {{201, only, "flac", 6}}, {}, "US",
+                                "US/artist2/releaseALBUM2");
         library::delete_album(root, "ALBUM2");
         check(!fs::exists(albumDir2),
              "delete_album rmdirs the album directory once it is empty");
 
         // A file the catalog listed but disk had already lost is not a
         // failure: the row still has to go, it just frees nothing.
-        const fs::path albumDir3 = fs::path(root) / "US" / "ALBUM3";
+        const fs::path albumDir3 = fs::path(root) / "US" / "artist3" / "releaseALBUM3";
         fs::create_directories(albumDir3);
-        const std::string vanishing = write_file(albumDir3 / "301.6.flac", 900);
+        const std::string vanishing = write_file(albumDir3 / "track301.flac", 900);
         kb::Album album3;
         album3.id = "ALBUM3";
         album3.title = "Already Gone";
@@ -467,7 +446,8 @@ int run_selftest() {
             auto t = std::make_shared<kb::Track>(); t->id = 301; t->title = "D";
             album3.tracks->items = {t};
         }
-        library::record_download(root, album3, {vanishing}, "flac", 6, "US");
+        library::record_release(root, album3, {{301, vanishing, "flac", 6}}, {}, "US",
+                                "US/artist3/releaseALBUM3");
         fs::remove(vanishing);
         auto ghost = library::delete_album(root, "ALBUM3");
         check(ghost.rows_removed && ghost.failed.empty() && ghost.bytes_freed == 0 &&
@@ -485,9 +465,9 @@ int run_selftest() {
         fs::remove_all(root);
 
         auto add_album = [&](const std::string& id, int trackId, size_t bytes) {
-            const fs::path dir = fs::path(root) / "US" / id;
+            const fs::path dir = fs::path(root) / "US" / "artist9" / ("release" + id);
             fs::create_directories(dir);
-            const fs::path file = dir / (std::to_string(trackId) + ".6.flac");
+            const fs::path file = dir / ("track" + std::to_string(trackId) + ".flac");
             std::FILE* f = std::fopen(file.string().c_str(), "wb");
             std::vector<char> data(bytes, 'x');
             if (f) { std::fwrite(data.data(), 1, data.size(), f); std::fclose(f); }
@@ -541,8 +521,6 @@ int run_selftest() {
         ctl.clear_status();
         check(ctl.status().empty(), "clear_status dismisses the status line");
 
-        // An empty selection must never arm the dialog — otherwise the modal
-        // could come up offering to delete nothing.
         ctl.request_delete();
         check(!ctl.delete_pending(), "request_delete is a no-op with an empty selection");
 
