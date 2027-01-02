@@ -556,10 +556,7 @@ int run_selftest() {
     // ── login with e-mail and password: input checks (no network) ─────────
     // Each of these must be refused BEFORE any request is made, and must leave the account untouched.
     {
-        config::Account a;  a.app_id = "id"; a.app_secret = "secret"; a.user_id = "7"; a.auth_token = "old";
-        auto noSecret = a;  noSecret.app_secret.clear();
-        check(!qobuz::login_with_password(noSecret, "a@b.c", "pw").ok(),
-             "password login is refused without app_id/app_secret");
+        config::Account a;  a.user_id = "7"; a.auth_token = "old";
         check(!qobuz::login_with_password(a, "not-an-email", "pw").ok(),
              "password login is refused for an e-mail without '@'");
         check(!qobuz::login_with_password(a, "a@b.c", "").ok(),
@@ -934,7 +931,6 @@ int StreamerApp::run(const Options& opts) {
     // account picker had no effect on either. The pool re-picks per request,
     // fails over, and caches one authenticated service per account.
     account::Pool accountPool(cfg);
-    kb::api::set_requests_per_minute(cfg.settings.requests_per_minute);
 
     init_fonts(host_->assetReader());
 
@@ -1009,8 +1005,7 @@ int StreamerApp::run(const Options& opts) {
     auto syncAccounts = [&] {
         cfg = settingsCtl.config();
         if (cfg.accounts.empty()) cfg.accounts.push_back({});
-        kb::api::set_requests_per_minute(cfg.settings.requests_per_minute);
-        // Drops the cached services too: they still carry the credentials
+            // Drops the cached services too: they still carry the credentials
         // they logged in with, so a repaired or replaced token would
         // otherwise only take effect after a restart.
         accountPool.reload();
@@ -1391,10 +1386,7 @@ int StreamerApp::run(const Options& opts) {
             }
 
             if (activeScreen == Screen::SignIn) {
-                if (hit.action == gui::ActSignInAdvanced) {
-                    app.act(ui::Action::SignInAdvanced);   // the advanced form is the Settings account editor
-                    activeScreen = Screen::Settings;
-                } else if (hit.action == gui::ActLoginWithPassword) {
+                if (hit.action == gui::ActLoginWithPassword) {
                     if (app.act(ui::Action::SignIn, 0,
                                 settingsFields[gui::FieldEmail].text + "\n" + settingsFields[gui::FieldPassword].text)) {
                         loadedAccountIdx = -1;
@@ -1558,10 +1550,10 @@ int StreamerApp::run(const Options& opts) {
                 } else if (hit.action == gui::ActRemoveAccount) {
                     app.act(ui::Action::RemoveAccount, settingsCtl.current_account_index());
                 } else if (hit.action == gui::ActLoginWithToken) {
-                    // "Advanced": app id / secret / user id / token typed by hand. Same effect as SignIn, other fields.
-                    (void)ui::Action::SignInAdvanced;
-                    settingsCtl.login_with_token(settingsFields[gui::FieldUserId].text,
-                                                 settingsFields[gui::FieldAuthToken].text);
+                    // Advanced: a user id / token typed by hand. Same effect as SignIn, other fields.
+                    if (settingsCtl.login_with_token(settingsFields[gui::FieldUserId].text,
+                                                     settingsFields[gui::FieldAuthToken].text))
+                        syncAccounts();
                 } else if (hit.action == gui::ActLoginWithPassword) {
                     // The sign-in answer carries the user id, token and country: reload the fields from the
                     // account afterwards, and forget the password the moment it has been used.
@@ -1596,11 +1588,6 @@ int StreamerApp::run(const Options& opts) {
                     if (s.concurrency > 1) s.concurrency--;
                 } else if (hit.action == gui::ActConcurrencyPlus) {
                     settingsCtl.mutable_settings().concurrency++;
-                } else if (hit.action == gui::ActRpmMinus) {
-                    auto& s = settingsCtl.mutable_settings();
-                    if (s.requests_per_minute > 0) s.requests_per_minute--;
-                } else if (hit.action == gui::ActRpmPlus) {
-                    settingsCtl.mutable_settings().requests_per_minute++;
                 } else if (hit.action == gui::ActSettingsSave) {
                     settingsCtl.mutable_settings().download_dir = settingsFields[gui::FieldDownloadDir].text;
                     app.act(ui::Action::SaveSettings);
@@ -1615,12 +1602,18 @@ int StreamerApp::run(const Options& opts) {
             if (widgets::textFieldHandleInput(settingsFields[focusedField], input, &clipboardIo))
                 ensureGlyphsFor(settingsFields[focusedField].text);
             if (input.keyWentDown(key::Enter)) {
-                if (focusedField == gui::FieldEmail) focusedField = gui::FieldPassword;
-                else if (app.act(ui::Action::SignIn, 0, settingsFields[gui::FieldEmail].text + "\n" +
+                if (focusedField == gui::FieldEmail) {
+                    focusedField = gui::FieldPassword;
+                    // Keyboard focus follows Enter between fields; without
+                    // this the Android EditText would keep the e-mail text
+                    // and mirror "email+password" into the password field.
+                    imeField = &settingsFields[focusedField];
+                } else if (app.act(ui::Action::SignIn, 0, settingsFields[gui::FieldEmail].text + "\n" +
                                                         settingsFields[gui::FieldPassword].text)) {
                     loadedAccountIdx = -1;
                     activeScreen = Screen::Search;
                     settingsFields[gui::FieldPassword] = widgets::TextFieldState{};
+                    imeField = nullptr;
                 }
             }
         } else if (activeScreen == Screen::Search) {
@@ -1703,8 +1696,6 @@ int StreamerApp::run(const Options& opts) {
                 const config::Account& a = settingsCtl.current_account();
                 settingsFields[gui::FieldCountry].text = a.country;
                 settingsFields[gui::FieldEmail].text = a.email;
-                settingsFields[gui::FieldAppId].text = a.app_id;
-                settingsFields[gui::FieldAppSecret].text = a.app_secret;
                 settingsFields[gui::FieldUserId].text = a.user_id;
                 settingsFields[gui::FieldAuthToken].text = a.auth_token;
                 for (int fi = gui::FieldCountry; fi <= gui::FieldAuthToken; fi++)
@@ -1716,12 +1707,10 @@ int StreamerApp::run(const Options& opts) {
                 ensureGlyphsFor(settingsFields[focusedField].text);
             // Keep the account struct in sync with the edit fields every
             // frame (not just on Save) so Login with Token always sees the
-            // latest typed app_id/app_secret/user_id/auth_token.
+            // latest typed fields.
             config::Account& a = settingsCtl.current_account();
             a.country = settingsFields[gui::FieldCountry].text;
             a.email = settingsFields[gui::FieldEmail].text;
-            a.app_id = settingsFields[gui::FieldAppId].text;
-            a.app_secret = settingsFields[gui::FieldAppSecret].text;
         }
 
         std::vector<float> curves;

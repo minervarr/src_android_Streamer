@@ -892,10 +892,6 @@ float draw_settings(Canvas& c, const Rect& area, const settings::SettingsControl
         row.y += rowH * 1.15f;
         labeledField(c, row, "Email", fields[FieldEmail], focusedField == FieldEmail, hits, ActFieldFocusBase + FieldEmail);
         row.y += rowH * 1.15f;
-        labeledField(c, row, "App ID", fields[FieldAppId], focusedField == FieldAppId, hits, ActFieldFocusBase + FieldAppId);
-        row.y += rowH * 1.15f;
-        labeledField(c, row, "App Secret", fields[FieldAppSecret], focusedField == FieldAppSecret, hits, ActFieldFocusBase + FieldAppSecret);
-        row.y += rowH * 1.15f;
         labeledField(c, row, "User ID", fields[FieldUserId], focusedField == FieldUserId, hits, ActFieldFocusBase + FieldUserId);
         row.y += rowH * 1.15f;
         labeledField(c, row, "Auth Token", fields[FieldAuthToken], focusedField == FieldAuthToken, hits, ActFieldFocusBase + FieldAuthToken);
@@ -957,13 +953,6 @@ float draw_settings(Canvas& c, const Rect& area, const settings::SettingsControl
         auto cg = widgets::stepperGeom({rightCol.x, ry, rightCol.w, rowH});
         hits.push_back({cg.minus, ActConcurrencyMinus});
         hits.push_back({cg.plus, ActConcurrencyPlus});
-        ry += rowH * 1.15f;
-
-        widgets::drawStepper(c, {rightCol.x, ry, rightCol.w, rowH}, "Requests/min (0=unlimited)",
-                             std::to_string(ctl.config().settings.requests_per_minute), theme::kStepper);
-        auto rg = widgets::stepperGeom({rightCol.x, ry, rightCol.w, rowH});
-        hits.push_back({rg.minus, ActRpmMinus});
-        hits.push_back({rg.plus, ActRpmPlus});
         ry += rowH * 1.3f;
 
         Rect dirRow = {rightCol.x, ry, rightCol.w, rowH};

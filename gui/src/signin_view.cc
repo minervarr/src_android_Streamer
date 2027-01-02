@@ -47,10 +47,6 @@ void draw_signin(Canvas& c, const Rect& area, const widgets::TextFieldState fiel
         textOf(c).textCentered(error, x + w * 0.5f, y, theme::textSmall(rowH), theme::kDanger);
         y += rowH * 0.7f;
     }
-    Rect ar = {x, y, w, rowH * 0.9f};
-    textOf(c).textCentered(ui::text(ui::Text::AdvancedAppId), ar.x + ar.w * 0.5f, ar.y + rowH * 0.2f, theme::textSmall(rowH),
-                           hoveredAction == ActSignInAdvanced ? theme::kText : theme::kDim);
-    hits.push_back({ar, ActSignInAdvanced});
     textOf(c).textCentered(ui::text(ui::Text::SignInOnce), x + w * 0.5f, area.y + area.h - rowH * 1.2f, theme::textSmall(rowH),
                            theme::kDim);
 }

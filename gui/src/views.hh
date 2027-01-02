@@ -100,15 +100,12 @@ enum SettingsAction : int {
     ActLanguageBase      = 300,  // + language index (en/es)
     ActConcurrencyMinus  = 400,
     ActConcurrencyPlus   = 401,
-    ActRpmMinus          = 402,
-    ActRpmPlus           = 403,
     ActFieldFocusBase    = 500,  // + field index, see SettingsFields below
 };
 
 // Index into the settings screen's per-frame TextFieldState array.
 enum SettingsField : int {
-    FieldDownloadDir = 0, FieldCountry, FieldEmail, FieldAppId, FieldAppSecret,
-    FieldUserId, FieldAuthToken,
+    FieldDownloadDir = 0, FieldCountry, FieldEmail, FieldUserId, FieldAuthToken,
     FieldPassword,             // transient: typed to sign in, never stored, shown masked
     FieldCount
 };

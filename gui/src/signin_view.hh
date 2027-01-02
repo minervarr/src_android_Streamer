@@ -9,8 +9,6 @@
 
 namespace gui {
 
-enum SignInAction : int { ActSignInAdvanced = 9100 };
-
 void draw_signin(Canvas& c, const Rect& area, const widgets::TextFieldState fields[FieldCount], int focusedField,
                  const std::string& error, int hoveredAction, bool pointerDown, float rowH, std::vector<Hit>& hits);
 
