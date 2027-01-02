@@ -29,7 +29,10 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
+#include <system_error>
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  "streamer", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "streamer", __VA_ARGS__)
@@ -63,6 +66,73 @@ bool extract_asset(AAssetManager* mgr, const char* name,
     return ok;
 }
 
+// Best-effort one-time move of an installation that predates the shared
+// "home" folder: old Android config files lived in internalDataPath and the
+// library lived under <external>/Music/streamer. New installs have neither, so
+// this is a no-op there. Every step ignores errors (storage permission may not
+// be granted yet on a fresh first run).
+void migrate_legacy_storage(const std::filesystem::path& internal,
+                            const std::filesystem::path& external,
+                            const std::filesystem::path& home,
+                            const std::filesystem::path& config_dir,
+                            const std::filesystem::path& downloads) {
+    namespace fs = std::filesystem;
+    const fs::path old_downloads = external / "Music" / "streamer";
+    std::error_code ec;
+
+    for (const char* name : {"config.toml", "history.db", "recent_searches.txt",
+                             "accounts-export.toml"}) {
+        const fs::path src = internal / name;
+        const fs::path dst = config_dir / name;
+        std::error_code fec;
+        if (!fs::exists(src, fec) || fs::exists(dst, fec)) continue;
+        fs::create_directories(config_dir, fec);
+        if (std::string(name) == "config.toml") {
+            std::ifstream in(src, std::ios::binary);
+            if (!in) continue;
+            std::string text((std::istreambuf_iterator<char>(in)),
+                             std::istreambuf_iterator<char>());
+            if (old_downloads != downloads) {
+                const std::string old_s = old_downloads.generic_string();
+                const std::string new_s = downloads.generic_string();
+                size_t pos = 0;
+                while ((pos = text.find(old_s, pos)) != std::string::npos) {
+                    text.replace(pos, old_s.size(), new_s);
+                    pos += new_s.size();
+                }
+            }
+            std::ofstream out(dst, std::ios::binary | std::ios::trunc);
+            if (out) out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        } else {
+            fs::copy_file(src, dst, fs::copy_options::skip_existing, fec);
+        }
+    }
+
+    if (old_downloads == downloads || !fs::exists(old_downloads, ec)) return;
+    if (!fs::exists(downloads, ec)) {
+        fs::create_directories(home, ec);
+        fs::rename(old_downloads, downloads, ec);
+        if (!ec) return;
+    }
+    if (fs::is_directory(downloads, ec) && fs::is_empty(downloads, ec)) {
+        fs::remove(downloads, ec);
+        fs::rename(old_downloads, downloads, ec);
+        if (!ec) return;
+    }
+    // Destination already has content: move entries that do not collide.
+    if (fs::is_directory(old_downloads, ec) && fs::is_directory(downloads, ec)) {
+        for (const auto& entry : fs::directory_iterator(old_downloads, ec)) {
+            if (ec) break;
+            const fs::path dst = downloads / entry.path().filename();
+            std::error_code e2;
+            if (!fs::exists(dst, e2)) {
+                fs::rename(entry.path(), dst, e2);
+                if (e2) continue;
+            }
+        }
+    }
+}
+
 } // namespace
 
 extern "C" void android_main(android_app* app) {
@@ -74,15 +144,32 @@ extern "C" void android_main(android_app* app) {
 
     const std::filesystem::path internal = app->activity->internalDataPath;
 
-    // Where the library goes. A real filesystem path, never SAF: the catalog,
-    // the backup and the downloader all walk the tree with std::filesystem,
-    // and a content:// URI is not a path. Needs MANAGE_EXTERNAL_STORAGE, which
-    // app_shell asks for once (os/storage_permission.cc).
+    // Shared external storage, never SAF: the catalog, the backup and the
+    // downloader all walk the tree with std::filesystem, and a content:// URI
+    // is not a path. Needs MANAGE_EXTERNAL_STORAGE, which app_shell asks for
+    // once (os/storage_permission.cc).
+    //
+    // Everything Streamer owns lives in <external>/home, alongside the normal
+    // Android Download/Music/Documents folders. Inside it mirrors a Linux home:
+    //   home/.config/streamer/{config.toml,history.db,recent_searches.txt,accounts-export.toml}
+    //   home/Music/{streamer-library.json,<COUNTRY>/artist.../release...,.streamer/library.db}
+    //   home/streamer-backup.db, home/streamer-library.txt
     std::string external = activity::external_storage_root();
     if (external.empty()) external = "/storage/emulated/0";
-    const std::filesystem::path downloads =
-        std::filesystem::path(external) / "Music" / "streamer";
-    config::set_platform_dirs(internal, downloads);
+    const std::filesystem::path external_root(external);
+    const std::filesystem::path home = external_root / "home";
+    const std::filesystem::path config_dir = home / ".config" / "streamer";
+    const std::filesystem::path downloads = home / "Music";
+
+    // Upgrade an older install (private config + Music/streamer library) once.
+    migrate_legacy_storage(internal, external_root, home, config_dir, downloads);
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(home, ec);
+        std::filesystem::create_directories(config_dir, ec);
+        std::filesystem::create_directories(downloads, ec);
+    }
+    config::set_platform_dirs(config_dir, downloads, home);
 
     // No system trust store is readable by an app here, and libcurl is built
     // with CURL_CA_BUNDLE=none, so without this EVERY https request fails
@@ -100,7 +187,8 @@ extern "C" void android_main(android_app* app) {
     if (app->config) AConfiguration_getLanguage(app->config, lang);
     i18n::init(std::string(lang, std::strlen(lang)));
 
-    LOGI("config=%s downloads=%s lang=%s", internal.c_str(), downloads.c_str(), lang);
+    LOGI("home=%s config=%s downloads=%s lang=%s", home.c_str(), config_dir.c_str(),
+         downloads.c_str(), lang);
 
     // The host exists but has not been initialised; app_shell_main() does
     // that, because the order (init, then create the Renderer, then loop) is
